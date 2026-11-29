@@ -1,9 +1,12 @@
 package it.chatlocale.android;
 
 import android.app.Activity;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.TypedValue;
+import android.view.View;
 import android.widget.*;
 import java.io.*;
 import java.net.*;
@@ -13,6 +16,7 @@ import java.util.concurrent.*;
 public class MainActivity extends Activity {
     EditText name, code, port, ip, message;
     TextView log, status;
+    ScrollView logScroll;
     Spinner targetSpinner;
     ArrayAdapter<String> targetAdapter;
     final List<String> targetList = new ArrayList<String>();
@@ -36,7 +40,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    void add(String s) { ui.post(() -> log.append(s + "\n")); }
+    void add(final String s) {
+        ui.post(() -> {
+            log.append(s + "\n");
+            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        });
+    }
+
     void status(String s) { ui.post(() -> status.setText("Stato: " + s)); }
 
     void addTarget(final String peerName, final String peerIp) {
@@ -355,14 +365,28 @@ public class MainActivity extends Activity {
         title.setText("Chat Locale Multi-PC");
         root.addView(title);
 
-        name = field("Nome dispositivo", android.os.Build.MODEL);
-        code = field("Codice condiviso", "1234");
-        port = field("Porta", "5050");
-        makeButton("Avvia ascolto", () -> startServer());
+        // Area messaggi ricevuti IN ALTO
+        int logHeightPx = (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 220, getResources().getDisplayMetrics());
+        logScroll = new ScrollView(this);
+        LinearLayout.LayoutParams logParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, logHeightPx);
+        logParams.setMargins(0, 6, 0, 8);
+        logScroll.setLayoutParams(logParams);
+        logScroll.setBackgroundColor(Color.parseColor("#F5F5F5"));
+        logScroll.setPadding(8, 8, 8, 8);
 
-        ip = field("IP PC da collegare", "");
-        makeButton("Connetti a IP", () -> connect());
+        log = new TextView(this);
+        log.setTextColor(Color.BLACK);
+        log.setText("Chat inizializzata. Avvia ascolto su entrambi i dispositivi prima di connettere.\n");
+        logScroll.addView(log);
+        root.addView(logScroll);
 
+        status = new TextView(this);
+        status.setText("Stato: pronto");
+        root.addView(status);
+
+        // Selettore destinatario e invio messaggio
         TextView lblDest = new TextView(this);
         lblDest.setText("Destinatario (A):");
         root.addView(lblDest);
@@ -377,13 +401,14 @@ public class MainActivity extends Activity {
         message = field("Messaggio", "");
         makeButton("Invia messaggio", () -> send());
 
-        status = new TextView(this);
-        status.setText("Stato: pronto");
-        root.addView(status);
+        // Impostazioni di rete
+        name = field("Nome dispositivo", android.os.Build.MODEL);
+        code = field("Codice condiviso", "1234");
+        port = field("Porta", "5050");
+        makeButton("Avvia ascolto", () -> startServer());
 
-        log = new TextView(this);
-        log.setText("Chat inizializzata. Avvia ascolto su entrambi i dispositivi prima di connettere.\n");
-        root.addView(log);
+        ip = field("IP PC da collegare", "");
+        makeButton("Connetti a IP", () -> connect());
     }
 
     @Override
