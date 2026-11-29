@@ -43,11 +43,15 @@ public class MainActivity extends Activity {
     void add(final String s) {
         ui.post(() -> {
             log.append(s + "\n");
-            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+            if (logScroll != null) {
+                logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+            }
         });
     }
 
-    void status(String s) { ui.post(() -> status.setText("Stato: " + s)); }
+    void status(final String s) {
+        ui.post(() -> status.setText("Stato: " + s));
+    }
 
     void addTarget(final String peerName, final String peerIp) {
         ui.post(() -> {
@@ -131,7 +135,9 @@ public class MainActivity extends Activity {
                 Enumeration<InetAddress> addrs = ni.getInetAddresses();
                 while (addrs.hasMoreElements()) {
                     InetAddress a = addrs.nextElement();
-                    if (!a.isLoopbackAddress() && a instanceof Inet4Address) result.add(a.getHostAddress());
+                    if (!a.isLoopbackAddress() && a instanceof Inet4Address) {
+                        result.add(a.getHostAddress());
+                    }
                 }
             }
         } catch (Exception e) {}
@@ -148,29 +154,39 @@ public class MainActivity extends Activity {
         }
     }
 
-    void handlePrivate(Peer sender, String data) {
+    void handlePrivate(Peer sender, byte[] rawData, String data) {
         String[] parts = data.split("\\n", 3);
-        if (parts.length < 2) { add("[Privato] Formato non riconosciuto."); return; }
+        if (parts.length < 2) {
+            return;
+        }
         String target = parts[0];
-        String from = parts.length == 3 ? parts[1] : sender.peerName;
-        String msg = parts.length == 3 ? parts[2] : parts[1];
+        String from = (parts.length == 3) ? parts[1] : sender.peerName;
+        String msg = (parts.length == 3) ? parts[2] : parts[1];
 
+        // Mostra il messaggio privato SOLO se l'IP destinatario appartiene a questo dispositivo Android
         if (localIPs().contains(target)) {
             add("[Privato da " + from + "]: " + msg);
             return;
         }
+
+        // Altrimenti inoltra al destinatario senza mostrarlo in chat
         Peer dest = null;
         synchronized (peers) {
-            for (Peer q : peers) if (q != sender && q.peerIp.equals(target)) { dest = q; break; }
+            for (Peer q : peers) {
+                if (q != sender && q.peerIp.equals(target)) {
+                    dest = q;
+                    break;
+                }
+            }
         }
         if (dest != null) {
             try {
-                synchronized (dest.out) { frame(dest.out, 8, data.getBytes("UTF-8")); }
-            } catch (Exception e) {
-                add("[Privato] Inoltro fallito: " + e.getMessage());
-            }
+                synchronized (dest.out) {
+                    frame(dest.out, 8, rawData);
+                }
+            } catch (Exception e) {}
         } else {
-            add("[Privato da " + from + "]: " + msg);
+            relay(8, rawData, sender);
         }
     }
 
@@ -192,7 +208,7 @@ public class MainActivity extends Activity {
                         relay(2, packet.data, p);
                     }
                 } else if (t == 8) {
-                    handlePrivate(p, data);
+                    handlePrivate(p, packet.data, data);
                 } else if (t == 10) {
                     String[] x = data.split("\\n", 2);
                     if (x.length == 2 && seenIds.add(x[0])) {
@@ -365,13 +381,13 @@ public class MainActivity extends Activity {
         title.setText("Chat Locale Multi-PC");
         root.addView(title);
 
-        // Area messaggi ricevuti IN ALTO
-        int logHeightPx = (int) TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 220, getResources().getDisplayMetrics());
+        // Area messaggi ricevuti in alto
         logScroll = new ScrollView(this);
+        int chatHeight = (int) TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 220, getResources().getDisplayMetrics());
         LinearLayout.LayoutParams logParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, logHeightPx);
-        logParams.setMargins(0, 6, 0, 8);
+            LinearLayout.LayoutParams.MATCH_PARENT, chatHeight);
+        logParams.setMargins(0, 8, 0, 8);
         logScroll.setLayoutParams(logParams);
         logScroll.setBackgroundColor(Color.parseColor("#F5F5F5"));
         logScroll.setPadding(8, 8, 8, 8);
@@ -386,7 +402,7 @@ public class MainActivity extends Activity {
         status.setText("Stato: pronto");
         root.addView(status);
 
-        // Selettore destinatario e invio messaggio
+        // Selettore destinatario e invio messaggi
         TextView lblDest = new TextView(this);
         lblDest.setText("Destinatario (A):");
         root.addView(lblDest);
