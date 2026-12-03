@@ -50,12 +50,33 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Registro limitato: evita che il TextView diventi sempre piu' pesante.
+    private static final int MAX_LOG_LINES = 350;
+
     void add(final String s) {
         ui.post(new Runnable() {
             @Override
             public void run() {
-                log.append(s + "\n");
-                if (logScroll != null) {
+                boolean wasAtBottom = false;
+                if (logScroll != null && logScroll.getChildCount() > 0) {
+                    View child = logScroll.getChildAt(0);
+                    int bottom = child.getBottom();
+                    int viewport = logScroll.getScrollY() + logScroll.getHeight();
+                    wasAtBottom = bottom - viewport <= 32;
+                }
+
+                String updated = log.getText().toString() + s + "\n";
+                int lines = 0;
+                for (int i = updated.length() - 1; i >= 0; i--) {
+                    if (updated.charAt(i) == '\n' && ++lines > MAX_LOG_LINES) {
+                        updated = updated.substring(i + 1);
+                        break;
+                    }
+                }
+                log.setText(updated);
+
+                // Segui i nuovi messaggi solo se la vista era gia' in fondo.
+                if (wasAtBottom && logScroll != null) {
                     logScroll.post(new Runnable() {
                         @Override
                         public void run() {
@@ -208,9 +229,7 @@ public class MainActivity extends Activity {
 
     void sendDirectoryEntry(Peer dest, String action, String pName, String pIp) {
         try {
-            String id = UUID.randomUUID().toString().replace("-", "");
-            seenIds.add("DIR:" + id);
-            byte[] b = (action + "\n" + pName + "\n" + pIp + "\n" + id).getBytes("UTF-8");
+            byte[] b = (action + "\n" + pName + "\n" + pIp).getBytes("UTF-8");
             synchronized (dest.out) { frame(dest.out, 11, b); }
         } catch (Exception e) {}
     }
@@ -381,18 +400,14 @@ public class MainActivity extends Activity {
                     }
                 } else if (t == 11) {
                     String data = new String(packet.data, "UTF-8");
-                    String[] dir = data.split("\\n", 4);
-                    if (dir.length >= 3) {
-                        String id = (dir.length >= 4 && dir[3].length() > 0) ? dir[3] : (dir[0] + "|" + dir[1] + "|" + dir[2]);
-                        if (seenIds.add("DIR:" + id)) {
-                            if ("ADD".equals(dir[0])) {
-                                addTarget(dir[1], dir[2]);
-                                add("PC remoto disponibile: " + dir[1] + " (" + dir[2] + ")");
-                            } else if ("DEL".equals(dir[0])) {
-                                removeTarget(dir[2]);
-                                add("PC remoto disconnesso: " + dir[1] + " (" + dir[2] + ")");
-                            }
-                            relay(11, packet.data, p);
+                    String[] dir = data.split("\\n", 3);
+                    if (dir.length == 3) {
+                        if ("ADD".equals(dir[0])) {
+                            addTarget(dir[1], dir[2]);
+                            add("PC remoto disponibile: " + dir[1] + " (" + dir[2] + ")");
+                        } else if ("DEL".equals(dir[0])) {
+                            removeTarget(dir[2]);
+                            add("PC remoto disconnesso: " + dir[1] + " (" + dir[2] + ")");
                         }
                     }
                 } else if (t == 3) {
@@ -757,8 +772,11 @@ public class MainActivity extends Activity {
                         return;
                     }
 
-                    String idF = UUID.randomUUID().toString().replace("-", "");
-                    seenIds.add(idF);
+                    String idF = "";
+                    if (targetIp.length() == 0) {
+                        idF = UUID.randomUUID().toString().replace("-", "");
+                        seenIds.add(idF);
+                    }
 
                     String headerStr = fileName + "\n" + fileSize + "\n" + myName + "\n" + idF + "\n" + targetIp;
                     byte[] header = headerStr.getBytes("UTF-8");
